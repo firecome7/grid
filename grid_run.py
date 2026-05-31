@@ -16,23 +16,24 @@ MAX_POS = 4
 keys = json.load(open('/home/admin/live_bollinger/gate_keys.json'))
 EX = ccxt.gateio({'apiKey': keys['apiKey'], 'secret': keys['secret'], 'options': {'defaultType': 'swap'}})
 
-# 获取 quanto_multiplier + min_amount
+# 获取 quanto_multiplier + min_amount (只用合约API，不用fetch_markets省内存)
 try:
     url = f'https://api.gateio.ws/api/v4/futures/usdt/contracts/{COIN}_USDT'
     data = json.loads(urllib.request.urlopen(url).read())
     QM = float(data['quanto_multiplier'])
+    try:
+        MIN_AMT = float(data['order_size_min'])
+    except:
+        MIN_AMT = 1.0
+    # 从 order_size_min 推导小数位数
+    if MIN_AMT < 1:
+        AMT_PREC = len(str(MIN_AMT).split('.')[-1])
+    else:
+        AMT_PREC = 0
 except:
     QM = 1.0
-
-# 获取 amount_precision (小数位)
-markets = EX.fetch_markets()
-MIN_AMT = 1
-AMT_PREC = 0
-for m in markets:
-    if m.get('id') == f'{COIN}_USDT':
-        MIN_AMT = m.get('limits', {}).get('amount', {}).get('min', 1) or 1
-        AMT_PREC = m.get('precision', {}).get('amount', 0) or 0
-        break
+    MIN_AMT = 1.0
+    AMT_PREC = 0
 
 print(f'{COIN} QM={QM} min={MIN_AMT} prec={AMT_PREC} GRID={GRID}% TP={TP_PCT}%')
 
@@ -49,7 +50,7 @@ def count_positions():
 def calc_amt(price):
     raw = VAL / (QM * price)
     # AMT_PREC 是精度(如0.01=2位), 转为 round ndigits
-    ndigits = len(str(AMT_PREC).split('.')[-1]) if AMT_PREC < 1 else 0
+    ndigits = len(str(AMT_PREC).split('.')[-1]) if 0 < AMT_PREC < 1 else 0
     amt = round(raw, ndigits)
     return max(MIN_AMT, amt)
 
