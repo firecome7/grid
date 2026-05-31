@@ -4,7 +4,7 @@
 """
 import subprocess, sys, time, os
 
-COINS = sys.argv[1:] if len(sys.argv) > 1 else ['ZEC', 'WLD', 'SUI', 'H', 'AIA']
+COINS = sys.argv[1:] if len(sys.argv) > 1 else ['ALLO', 'LAB', 'WLD', 'H', 'AIA']
 
 for coin in COINS:
     log = open(f'/tmp/grid_{coin}.log', 'w')

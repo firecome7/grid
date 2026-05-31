@@ -7,22 +7,34 @@ from datetime import datetime
 
 COIN = sys.argv[1]
 SYM = f'{COIN}/USDT:USDT'
-GRID = 0.7
-SL_PCT = 1.0
+GRID = 0.5  # 挂单间距
+TP_PCT = 0.7  # 止盈
+SL_PCT = 1.0  # 止损
 VAL = 100  # 每仓目标价值 USD
 MAX_POS = 4
 
 keys = json.load(open('/home/admin/live_bollinger/gate_keys.json'))
 EX = ccxt.gateio({'apiKey': keys['apiKey'], 'secret': keys['secret'], 'options': {'defaultType': 'swap'}})
 
-# 获取 quanto_multiplier
+# 获取 quanto_multiplier + min_amount
 try:
     url = f'https://api.gateio.ws/api/v4/futures/usdt/contracts/{COIN}_USDT'
     data = json.loads(urllib.request.urlopen(url).read())
     QM = float(data['quanto_multiplier'])
 except:
     QM = 1.0
-print(f'{COIN} QM={QM} GRID={GRID}% SL={SL_PCT}% VAL=${VAL}')
+
+# 获取 amount_precision (小数位)
+markets = EX.fetch_markets()
+MIN_AMT = 1
+AMT_PREC = 0
+for m in markets:
+    if m.get('id') == f'{COIN}_USDT':
+        MIN_AMT = m.get('limits', {}).get('amount', {}).get('min', 1) or 1
+        AMT_PREC = m.get('precision', {}).get('amount', 0) or 0
+        break
+
+print(f'{COIN} QM={QM} min={MIN_AMT} prec={AMT_PREC} GRID={GRID}% TP={TP_PCT}%')
 
 
 def count_positions():
@@ -32,6 +44,14 @@ def count_positions():
         if p.get('contract') == f'{COIN}_USDT' and float(p.get('size', 0)) != 0:
             n += 1
     return n
+
+
+def calc_amt(price):
+    raw = VAL / (QM * price)
+    # AMT_PREC 是精度(如0.01=2位), 转为 round ndigits
+    ndigits = len(str(AMT_PREC).split('.')[-1]) if AMT_PREC < 1 else 0
+    amt = round(raw, ndigits)
+    return max(MIN_AMT, amt)
 
 
 # 随机错峰启动
@@ -63,7 +83,7 @@ while True:
         continue
 
     used = count_positions()
-    amt = max(1, round(VAL / (QM * price)))
+    amt = calc_amt(price)
     print(f'[{now:%H:%M:%S}] {COIN} p={price:.5f} amt={amt} pos={used}/{MAX_POS}')
 
     if used < MAX_POS:
@@ -74,7 +94,7 @@ while True:
             ('多', 'buy', long_p),
             ('空', 'sell', short_p),
         ]:
-            tp = str(round(ep * (1 + GRID / 100), 5) if side == 'buy' else round(ep * (1 - GRID / 100), 5))
+            tp = str(round(ep * (1 + TP_PCT / 100), 5) if side == 'buy' else round(ep * (1 - TP_PCT / 100), 5))
             sl = str(round(ep * (1 - SL_PCT / 100), 5) if side == 'buy' else round(ep * (1 + SL_PCT / 100), 5))
             try:
                 EX.create_order(SYM, 'limit', side, amt, ep, {
